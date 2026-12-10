@@ -13,7 +13,7 @@ jobs:
         run: |
           python - <<'PY'
           import urllib.request, re, html, concurrent.futures
-          pages=['https://iradiobox.com/stanica/radio-elita','https://onlineradiobox.com/me/elita/','https://elitaradio.me/','https://de1.api.radio-browser.info/json/stations/bynameexact/Radio%20Elita']
+          pages=['https://radioelita.moj-radio.stream/','http://radioelita.moj-radio.stream/','https://radiotshqip.com/radio-elita/']
           def get(u):
               try:
                   q=urllib.request.Request(u,headers={'User-Agent':'Mozilla/5.0','Accept':'*/*'})
@@ -31,5 +31,5 @@ jobs:
               except Exception as e: print('PROBE ERROR',u,str(e))
           with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
               list(pool.map(get,pages))
-              list(pool.map(probe,['https://radio.balkanfox.com:8098/stream','https://radio.balkanfox.com/8098/stream','http://radio.balkanfox.com:8098/stream','http://136.243.134.202:8098/stream']))
+              list(pool.map(probe,['https://stream.iradio.pro:8098/stream','https://stream.iradio.pro/8098/stream','https://stream.iradio.pro/proxy/elita/stream','http://stream.iradio.pro:8098/stream','https://radioelita.moj-radio.stream/stream']))
           PY
