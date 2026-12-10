@@ -9,27 +9,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Inspect public player markup and test audio endpoints
+      - name: Discover public player audio transport
         run: |
           python - <<'PY'
-          import urllib.request, re, html, concurrent.futures
-          pages=['https://radioelita.moj-radio.stream/','http://radioelita.moj-radio.stream/','https://radiotshqip.com/radio-elita/']
+          import urllib.request,re,html,concurrent.futures,urllib.parse
           def get(u):
               try:
-                  q=urllib.request.Request(u,headers={'User-Agent':'Mozilla/5.0','Accept':'*/*'})
-                  with urllib.request.urlopen(q,timeout=8) as r:
-                      s=html.unescape(r.read(300000).decode('utf-8','replace'))
-                      print('PAGE',u,r.status)
-                      for m in re.finditer(r'(?i)stream|data-url|8098|balkanfox|<audio|\.m3u8|\.mp3|<script[^>]+src',s):
-                          a=s[max(0,m.start()-80):m.end()+150]
-                          if re.search(r'https?://|data-stream|streamUrl|<audio|<script',a,re.I): print(a.replace('\n',' ')[:240])
-              except Exception as e: print('ERROR',u,str(e))
-          def probe(u):
-              try:
                   with urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'Mozilla/5.0'}),timeout=7) as r:
-                      print('PROBE',u,r.status,r.geturl(),r.headers.get('Content-Type'),r.read(32).hex())
-              except Exception as e: print('PROBE ERROR',u,str(e))
-          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-              list(pool.map(get,pages))
-              list(pool.map(probe,['https://stream.iradio.pro:8098/stream','https://stream.iradio.pro/8098/stream','https://stream.iradio.pro/proxy/elita/stream','http://stream.iradio.pro:8098/stream','https://radioelita.moj-radio.stream/stream']))
+                      return r.read(2000000).decode('utf-8','replace')
+              except Exception as e: print('ERROR',u,e); return ''
+          def inspect(u):
+              s=get(u); print('PAGE',u,len(s))
+              if 'moj-radio' in u: print('PLAYER HTML',s[:25000])
+              for m in re.finditer(r'(?i)streamUrl|/api/[^"\s]{1,120}|proxy|8098|audio/mpeg|m3u8',s):
+                  t=s[max(0,m.start()-100):m.end()+150]
+                  if re.search(r'proxy|streamUrl|8098|/api/',t,re.I): print('MATCH',u,t.replace('\n',' ')[:250])
+              scripts=re.findall(r'<script[^>]+src=["\x27]([^"\x27]+)',s)
+              if 'iradiobox' in u:
+                  def js(p):
+                      x=urllib.parse.urljoin(u,p); a=get(x)
+                      for m in list(re.finditer(r'(?i)streamProxy|/api/(?:stream|proxy|radio)[^"\s]{0,80}|streamUrl|proxyUrl|stream\.iradio',a))[:15]:
+                          print('JS',x,a[max(0,m.start()-90):m.end()+150])
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=8) as p: list(p.map(js,scripts))
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as p:
+              list(p.map(inspect,['https://radioelita.moj-radio.stream/','https://iradiobox.com/stanica/radio-elita','https://radiotshqip.com/radio-elita/']))
           PY
