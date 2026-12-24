@@ -1,11 +1,13 @@
 #define MyAppName "EX-YU Radio"
-#define MyAppVersion "10.2.0"
+#define MyAppVersion "10.3.0"
 #define MyAppPublisher "Aleksandar Aleksovski"
 
 [Setup]
 AppId={{B15C4EF8-91B6-486D-815A-6F12CCDB7B39}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppVersion}
+RestartApplications=no
 AppPublisher={#MyAppPublisher}
 DefaultDirName={localappdata}\Programs\EX-YU Radio
 DefaultGroupName=EX-YU Radio
@@ -34,3 +36,10 @@ Name: "desktopicon"; Description: "Dodaj EX-YU Radio na radnu površinu"; Flags:
 
 [Run]
 Filename: "{app}\EXYURadio.exe"; Description: "Pokreni EX-YU Radio"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\EXYURadio.exe"; Flags: nowait; Check: IsRadioUpdate
+
+[Code]
+function IsRadioUpdate(): Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RADIOUPDATE|0}') = '1');
+end;

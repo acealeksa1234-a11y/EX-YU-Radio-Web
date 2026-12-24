@@ -3,7 +3,7 @@ name: Build Windows and Android installers
 on:
   workflow_dispatch:
   push:
-    branches: [main, radio-10-2]
+    branches: [main, radio-10-3]
     paths:
       - 'native/**'
       - '.github/workflows/build-installers.yml'
@@ -42,10 +42,27 @@ jobs:
       - name: Create Setup.exe
         shell: cmd
         run: '"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" native\windows\installer.iss'
+      - name: Test Windows upgrade and publish checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $file=Get-Item build/release/EX-YU-Radio-Setup.exe
+          $app=Get-Item build/windows/EXYURadio.exe
+          $proc=Start-Process $app.FullName -ArgumentList "--test-update `"$($file.FullName)`"" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { Get-Content update-error.txt; throw "Validation failed" }
+          $dir=Join-Path $env:RUNNER_TEMP 'RadioTest'
+          foreach ($pass in 1,2) {
+            $proc=Start-Process $file.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "Install failed" }
+            $exe=Get-Item "$dir/EXYURadio.exe"
+            if ($exe.VersionInfo.FileVersion -ne $app.VersionInfo.FileVersion) { throw "Wrong version" }
+          }
+          $version=([version]$app.VersionInfo.FileVersion).ToString(3)
+          @{ Version=$version; Size=$file.Length; Sha256=(Get-FileHash $file.FullName).Hash } | ConvertTo-Json | Set-Content build/release/windows-update.json -Encoding utf8NoBOM
       - uses: actions/upload-artifact@v4
         with:
           name: installer-windows
-          path: build/release/EX-YU-Radio-Setup.exe
+          path: build/release/*
           if-no-files-found: error
 
   android:
@@ -98,7 +115,7 @@ jobs:
           body: |
             EX-YU Radio — Developed by Aleksandar Aleksovski.
 
-            Windows 10.2 x64 sa ugrađenim LibVLC plejerom: preuzmite Setup.exe i pokrenite instalaciju.
+            Windows 10.3 x64 sa ugrađenim LibVLC plejerom: preuzmite Setup.exe i pokrenite instalaciju.
             Android: preuzmite APK i potvrdite instalaciju (dozvolite instalaciju iz browsera ako Android pita).
             iPhone: otvorite GitHub Pages web-aplikaciju u Safariju i izaberite Share → Add to Home Screen.
 

@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>EXYURadio</AssemblyName>
     <RootNamespace>EXYURadio</RootNamespace>
-    <Version>10.2.0</Version>
+    <Version>10.3.0</Version>
     <ApplicationIcon>EX-YU-Radio.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>

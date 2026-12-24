@@ -15,6 +15,11 @@ internal static class Program
             catch(Exception e) { File.WriteAllText("audio-error.txt",e.ToString()); Environment.ExitCode = 1; }
             return;
         }
+        if (args.Length==2 && args[0]=="--test-update") {
+            try { DesktopUpdate.Test(args[1]).GetAwaiter().GetResult(); }
+            catch(Exception e) { File.WriteAllText("update-error.txt",e.ToString()); Environment.ExitCode=1; }
+            return;
+        }
         ApplicationConfiguration.Initialize();
         Application.Run(new RadioWindow());
     }
@@ -43,6 +48,49 @@ internal sealed class RadioWindow : Form
         } catch (InvalidOperationException) { }
     }
 
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly Button upgrade = new() {
+        Dock = DockStyle.Bottom, Height = 48, Visible = false,
+        BackColor = Color.FromArgb(87,218,191), ForeColor = Color.Black,
+        FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand
+    };
+    private readonly System.Windows.Forms.Timer checkTimer = new() { Interval = 3600000 };
+    private DesktopUpdate? pending;
+    private bool checking, installing;
+
+    private async Task CheckDesktop(bool manual=false)
+    {
+        if (checking || installing || lifetime.IsCancellationRequested) return;
+        checking=true;
+        try {
+            var next=await DesktopUpdate.Check(lifetime.Token);
+            if(lifetime.IsCancellationRequested) return;
+            pending=next;
+            upgrade.Visible=next!=null;
+            if(next!=null) upgrade.Text=$"Windows {next.Version} · Ažuriraj sada i ponovo pokreni radio ({next.Size/1000000} MB)";
+        } catch(Exception) {
+            if(manual && !lifetime.IsCancellationRequested)
+                MessageBox.Show(this,"Windows ažuriranje trenutno nije dostupno. Pokušaj kasnije.","EX-YU Radio");
+        } finally { checking=false; }
+    }
+
+    private async Task InstallDesktop()
+    {
+        if(installing || pending==null) return;
+        installing=true;
+        upgrade.Enabled=false;
+        upgrade.Text="Preuzimanje…";
+        try {
+            await pending.Install(p=>upgrade.Text=p==100 ? "Provera instalacije…" : $"Preuzimanje · {p}%",lifetime.Token);
+            Close();
+        } catch(Exception) {
+            if(!lifetime.IsCancellationRequested) {
+                upgrade.Enabled=true;
+                upgrade.Text="Ažuriranje nije uspelo · Pokušaj ponovo";
+            }
+        } finally { installing=false; }
+    }
+
     public RadioWindow()
     {
         Text = "EX-YU Radio — Aleksandar Aleksovski";
@@ -53,7 +101,15 @@ internal sealed class RadioWindow : Form
         Icon = new System.Drawing.Icon(Path.Combine(AppContext.BaseDirectory, "EX-YU-Radio.ico"));
         BackColor = System.Drawing.Color.FromArgb(6, 12, 27);
         Controls.Add(browser);
-        FormClosing += (_,_) => { audio?.Dispose(); audio = null; };
+        Controls.Add(upgrade);
+        upgrade.Click += async (_,_) => await InstallDesktop();
+        checkTimer.Tick += async (_,_) => await CheckDesktop();
+        Shown += async (_,_) => {
+            DesktopUpdate.Cleanup();
+            checkTimer.Start();
+            await CheckDesktop();
+        };
+        FormClosing += (_,_) => { lifetime.Cancel(); checkTimer.Dispose(); audio?.Dispose(); audio = null; };
         Shown += async (_, _) => await InitializeRadioAsync();
     }
 
@@ -92,8 +148,13 @@ internal sealed class RadioWindow : Form
                     catch (Exception) { Report(0,"failed"); }
                 };
                 await web.AddScriptToExecuteOnDocumentCreatedAsync("if(window===top) window.exyuVlcVersion=1;");
-                Text = "EX-YU Radio 10.2 — VLC";
-            } catch (Exception) { Text = "EX-YU Radio 10.2 — Web audio"; }
+                Text = "EX-YU Radio 10.3 — VLC";
+            } catch (Exception) { Text = "EX-YU Radio 10.3 — Web audio"; }
+            await web.AddScriptToExecuteOnDocumentCreatedAsync("if(window===top) window.exyuDesktopUpdates=1;");
+            web.WebMessageReceived += async (_,msg) => {
+                if(Trusted(msg.Source) && Trusted(web.Source) && msg.WebMessageAsJson == "\"check-desktop\"")
+                    await CheckDesktop(true);
+            };
             web.Navigate(RadioUrl);
         }
         catch (Exception error)
