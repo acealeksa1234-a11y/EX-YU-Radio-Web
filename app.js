@@ -5,8 +5,8 @@
   const STORAGE_KEY = 'exyu-radio-pwa-v1';
   const CATALOG_KEY = 'exyu-radio-catalog-v2';
   // Integer build IDs keep update detection compatible with v10.
-  const APP_VERSION = 12;
-  const VERSION_LABEL = '10.2';
+  const APP_VERSION = 13;
+  const VERSION_LABEL = '10.3';
   const START_WAIT = 60000;
   const BUFFER_WAIT = 16000;
   const THEMES = new Set(['neon', 'midnight', 'gold', 'ocean', 'sunset', 'forest', 'light']);
@@ -661,6 +661,7 @@
     });
   }
   async function checkForUpdates(manual=false) {
+    if (manual && window.exyuDesktopUpdates === 1) window.chrome.webview.postMessage('check-desktop');
     if (state.updateChecking) return;
     state.updateChecking = true;
     state.lastUpdateCheck = Date.now();
@@ -676,7 +677,9 @@
         if (manual) toast('Nova verzija je spremna! Pritisni Ažuriraj sada.');
       } else {
         showUpdateAvailability(false);
-        if (manual) toast(`Već imaš najnoviju verziju (v${VERSION_LABEL}).`);
+        if (manual) toast(window.chrome?.webview
+          ? (window.exyuDesktopUpdates === 1 ? 'Web deo je ažuran. Proveravam Windows izdanje…' : 'Za Windows ažuriranja preuzmi Setup iz gornje trake.')
+          : `Već imaš najnoviju verziju (v${VERSION_LABEL}).`);
       }
     } catch {
       if (manual) toast('Nije uspela provera. Proveri internet i pokušaj ponovo.');
@@ -829,6 +832,7 @@
   }
 
   function init() {
+    $('desktopBootstrap').hidden = !(window.chrome?.webview && !mobile && window.exyuDesktopUpdates !== 1);
     readSettings();
     applyTheme(state.settings.theme,false);
     setVolume(state.settings.volume,false);
