@@ -1,5 +1,5 @@
-const CACHE_NAME = 'ex-yu-radio-shell-v11';
-const FILES = ['./', './index.html', './styles.css?v=10', './app.js?v=11', './online.js?v=10', './statistika.html', './version.json', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png'];
+const CACHE_NAME = 'ex-yu-radio-shell-v12';
+const FILES = ['./', './index.html', './styles.css?v=10', './app.js?v=12', './online.js?v=10', './statistika.html', './version.json', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));
 });

@@ -1,0 +1,11 @@
+EX-YU Radio 10.2 for Windows
+This application uses the unmodified, dynamically linked LibVLC and LibVLCSharp libraries from VideoLAN and contributors. VLC is a VideoLAN trademark.
+LibVLCSharp 3.10.2 sources and licensing
+https://code.videolan.org/videolan/LibVLCSharp/-/tree/3.10.2
+https://www.nuget.org/packages/LibVLCSharp/3.10.2
+LibVLC 3.0.24 sources and licensing
+https://download.videolan.org/pub/videolan/vlc/3.0.24/
+https://www.nuget.org/packages/VideoLAN.LibVLC.Windows/3.0.24
+https://www.videolan.org/legal.html
+LGPL 2.1 text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt
+The libraries can be replaced by compatible versions. Plugin and dependency licenses may vary.

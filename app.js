@@ -5,8 +5,8 @@
   const STORAGE_KEY = 'exyu-radio-pwa-v1';
   const CATALOG_KEY = 'exyu-radio-catalog-v2';
   // Integer build IDs keep update detection compatible with v10.
-  const APP_VERSION = 11;
-  const VERSION_LABEL = '10.1';
+  const APP_VERSION = 12;
+  const VERSION_LABEL = '10.2';
   const START_WAIT = 60000;
   const BUFFER_WAIT = 16000;
   const THEMES = new Set(['neon', 'midnight', 'gold', 'ocean', 'sunset', 'forest', 'light']);
@@ -26,7 +26,42 @@
   const SERVERS = ['https://de1.api.radio-browser.info', 'https://nl1.api.radio-browser.info', 'https://at1.api.radio-browser.info'];
   const PAGE_SIZE = 60;
   const DEFAULT_SETTINGS = {theme:'neon', volume:65, rememberLast:true, lastStationID:null, favorites:[], recent:[], custom:[]};
-  const audio = $('audio');
+  // Only the Windows 10.2 host exposes the audio bridge on this page.
+  function playbackDevice(element) {
+    const bridge = window.exyuVlcVersion === 1 && window.chrome?.webview;
+    if (!bridge) return element;
+    let id = 0, url = '', volume = 1, paused = true, failed = false;
+    const target = new EventTarget();
+    const send = cmd => bridge.postMessage({channel:'radio-v1',cmd,id,url,volume:Math.round(volume*100)});
+    bridge.addEventListener('message', ({data}) => {
+      if (data?.channel !== 'radio-v1' || paused || (data.id !== id && data.ev !== 'failed')) return;
+      const ev = data.ev === 'failed' ? 'error' : data.ev;
+      if (!['playing','ended','error'].includes(ev)) return;
+      if (ev !== 'playing') { paused = true; failed = true; }
+      target.dispatchEvent(new Event(ev));
+    });
+    return {
+      native:true,
+      addEventListener:target.addEventListener.bind(target),
+      set volume(value) { volume = value; send('volume'); },
+      set src(value) { url=value; failed=false; },
+      get src() { return url; },
+      get paused() { return paused; },
+      get error() { return failed; },
+      hasAttribute(name) { return name==='src' && !!url; },
+      removeAttribute(name) { if(name==='src') url=''; },
+      load() {},
+      pause() { ++id; paused=true; send('stop'); },
+      async play() { ++id; paused=false; failed=false; send('play'); }
+    };
+  }
+  const audio = playbackDevice($('audio'));
+  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || isIOS();
+  if (mobile && !audio.native) {
+    audio.preload = 'auto';
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  }
+
   const state = {view:'all', query:'', page:1, catalog:[], custom:[], favorites:new Set(), recent:[], current:null, playing:false, loading:false, loaded:false, countryErrors:[], fetchedCountries:0, failedStations:new Set(), currentError:'', logoError:new Set(), settings:{...DEFAULT_SETTINGS}, deferredInstall:null, toastTimer:null, sources:[], sourceIndex:0, started:false, updateAvailable:false, updateChecking:false, lastUpdateCheck:0, userPaused:true, reconnectTimer:null, stallTimer:null, reconnectAttempts:0, reconnectBlocked:false, reconnecting:false, streamSeq:0};
 
   function safeGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
@@ -221,6 +256,8 @@
     clearTimeout(state.stallTimer);
     state.stallTimer = null;
     if (!navigator.onLine) {
+      state.reconnecting = true;
+      updatePlayer();
       setPlayStatus('Nema interneta · nastavljamo kada se veza vrati');
       return;
     }
@@ -233,10 +270,13 @@
       renderStations();
       return;
     }
-    const wait = Number.isFinite(delayOverride) ? Math.max(0, delayOverride) : Math.min(30000, 1500 * (2 ** state.reconnectAttempts));
+    const backoff = mobile ? Math.min(8000, 500 * (2 ** state.reconnectAttempts))
+                           : Math.min(30000, 1500 * (2 ** state.reconnectAttempts));
+    const wait = Number.isFinite(delayOverride) ? Math.max(0, delayOverride) : backoff;
     const attempt = state.reconnectAttempts + 1;
     const stationId = state.current.stationuuid;
     state.reconnecting = true;
+    updatePlayer();
     setPlayStatus(wait ? 'Veza prekinuta · pokušaj ' + attempt + '/8 za ' + Math.ceil(wait / 1000) + ' s' : 'Veza se vratila · povezujemo radio...');
     state.reconnectTimer = setTimeout(() => {
       state.reconnectTimer = null;
@@ -246,6 +286,8 @@
   async function recoverStream() {
     if (!state.current || state.userPaused || state.reconnectBlocked) return;
     if (!navigator.onLine) {
+      state.reconnecting = true;
+      updatePlayer();
       setPlayStatus('Nema interneta · nastavljamo kada se veza vrati');
       return;
     }
@@ -280,12 +322,22 @@
   function watchStall() {
     if (!state.current || state.userPaused || state.reconnectBlocked || state.reconnectTimer || state.stallTimer) return;
     const seq = state.streamSeq;
+    const position = audio.currentTime;
+    const timeout = state.started ? (mobile ? 4500 : BUFFER_WAIT)
+      : (mobile && state.reconnectAttempts ? 12000 : START_WAIT);
     state.stallTimer = setTimeout(() => {
       state.stallTimer = null;
       if (seq === state.streamSeq && !state.userPaused && !state.reconnectBlocked) {
+        if (state.started && !audio.paused && audio.currentTime > position) {
+          if (audio.readyState < 3) watchStall();
+          return;
+        }
+        state.playing = false;
+        updatePlayer();
         planRecovery('Zvuk se zaustavio');
       }
-    }, state.started ? BUFFER_WAIT : START_WAIT);
+    }, timeout);
+    if (!state.started) updatePlayer();
   }
   function playerArtwork(s, fallbackImg) {
     const url = s && !state.logoError.has(s.stationuuid) ? safeLogo(s.favicon) : '';
@@ -300,6 +352,10 @@
       });
       navigator.mediaSession.playbackState = state.playing ? 'playing' : 'paused';
     } catch { /* Unsupported audio metadata format. */ }
+  }
+  function canPause() {
+    return !!state.current && !state.userPaused && !state.reconnectBlocked &&
+      !!(state.playing || state.reconnecting || state.stallTimer);
   }
   function updatePlayer() {
     const s = state.current;
@@ -317,9 +373,9 @@
     $('sheetArt').src = art;
     ['bigArtwork', 'miniArt', 'sheetArt'].forEach(id => $(id).querySelectorAll('img').forEach(img => img.onerror = () => { img.onerror = null; img.src = fallback; }));
     document.querySelectorAll('[data-player="toggle"]').forEach(btn => {
-      btn.innerHTML = icon(state.playing ? 'pause' : 'play');
-      btn.dataset.isPlaying = String(state.playing);
-      btn.setAttribute('aria-label', state.playing ? 'Pauziraj' : 'Pusti');
+      btn.innerHTML = icon(canPause() ? 'pause' : 'play');
+      btn.dataset.isPlaying = String(canPause());
+      btn.setAttribute('aria-label', canPause() ? 'Pauziraj' : 'Pusti');
     });
     $('equalizer').classList.toggle('playing', state.playing);
     updateMediaSession(s);
@@ -381,8 +437,9 @@
       if (s) await startStation(s); else toast('Nema učitanih stanica.');
       return;
     }
+    if (canPause()) { pauseByUser(); return; }
     if (!audio.hasAttribute('src') || audio.error) return startStation(state.current);
-    if (!audio.paused && state.playing) { pauseByUser(); return; }
+
     clearRecoveryTimers();
     state.userPaused = false;
     state.reconnectBlocked = false;
@@ -696,10 +753,11 @@
       state.reconnectAttempts = 0;
       if (state.userPaused) { audio.pause(); return; }
       state.playing = true;
+      if (state.currentError) state.currentError = '';
       if (!state.started && state.current) recordPlay(state.current.stationuuid);
       state.started = true;
       if (state.current) state.failedStations.delete(state.current.stationuuid);
-      setPlayStatus('🔊 Slušaš uživo');
+      setPlayStatus(audio.native ? '🔊 Slušaš uživo · VLC' : '🔊 Slušaš uživo');
       updatePlayer();
       renderStations();
     });
@@ -713,7 +771,7 @@
       if (!state.started || audio.readyState < 3) watchStall();
     });
     audio.addEventListener('timeupdate', () => {
-      if (state.started && !audio.paused && audio.readyState >= 3 && state.stallTimer) {
+      if (state.started && !audio.paused && audio.readyState >= 3 && state.stallTimer && !audio.error) {
         clearTimeout(state.stallTimer);
         state.stallTimer = null;
       }
@@ -730,19 +788,28 @@
       updatePlayer();
       planRecovery('Emitovanje je prekinuto');
     });
-    window.addEventListener('offline', () => {
-      if (!state.current || state.userPaused) return;
-      clearRecoveryTimers();
-      state.playing = false;
-      setPlayStatus('Nema interneta · čeka se povratak veze');
-      updatePlayer();
-    });
-    window.addEventListener('online', () => {
+    // Keep consuming buffered media across Wi-Fi/cellular handoffs.
+    function connectionChanged() {
       if (!state.current || state.userPaused || state.reconnectBlocked) return;
+      if (!navigator.onLine) {
+        clearTimeout(state.reconnectTimer);
+        state.reconnectTimer = null;
+        if (!state.playing) setPlayStatus('Čekamo internet…');
+        return;
+      }
+      if (state.playing && !audio.paused && !audio.error) {
+        // A healthy native stream can continue without an HTML timeupdate.
+        if (!audio.native) watchStall();
+        return;
+      }
+      if (state.stallTimer && !audio.error && !audio.paused && state.started) return;
       clearRecoveryTimers();
       state.reconnectAttempts = 0;
       planRecovery('Internet se vratio', 250);
-    });
+    }
+    window.addEventListener('offline', connectionChanged);
+    window.addEventListener('online', connectionChanged);
+    if (mobile) navigator.connection?.addEventListener?.('change', connectionChanged);
 
     if ('mediaSession' in navigator) {
       for (const [name,fn] of Object.entries({play:() => togglePlayer(),pause:() => pauseByUser(),previoustrack:() => skip(-1),nexttrack:() => skip(1),stop:() => {pauseByUser();try{audio.currentTime=0;}catch{}}})) {
@@ -755,6 +822,7 @@
     window.addEventListener('load', () => setTimeout(() => checkForUpdates(), 1200));
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && Date.now() - state.lastUpdateCheck > 10 * 60 * 1000) checkForUpdates();
+      if (!document.hidden && mobile && state.playing && !audio.paused) watchStall();
       if (!document.hidden && state.current && !state.userPaused && !state.reconnectBlocked && !state.playing && !state.stallTimer && !state.reconnectTimer) planRecovery('Povratak u aplikaciju', 700);
     });
     setInterval(() => { if (!document.hidden) checkForUpdates(); }, 20 * 60 * 1000);

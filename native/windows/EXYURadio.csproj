@@ -7,10 +7,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>EXYURadio</AssemblyName>
     <RootNamespace>EXYURadio</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>10.2.0</Version>
     <ApplicationIcon>EX-YU-Radio.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2739.15" />
   </ItemGroup>
 </Project>

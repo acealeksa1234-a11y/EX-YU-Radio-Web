@@ -1,5 +1,5 @@
 #define MyAppName "EX-YU Radio"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "10.2.0"
 #define MyAppPublisher "Aleksandar Aleksovski"
 
 [Setup]
@@ -15,7 +15,7 @@ OutputDir=..\..\build\release
 OutputBaseFilename=EX-YU-Radio-Setup
 SetupIconFile=EX-YU-Radio.ico
 UninstallDisplayIcon={app}\EX-YU-Radio.ico
-Compression=lzma2
+Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64
